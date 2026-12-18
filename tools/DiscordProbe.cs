@@ -9,6 +9,7 @@
 //   DiscordProbe.exe refresh [client-id client-secret]
 //   DiscordProbe.exe watch
 //   DiscordProbe.exe raceattach
+//   DiscordProbe.exe serein [deaf|undeaf|share]
 
 using System;
 using System.Collections.Generic;
@@ -319,6 +320,35 @@ namespace StreamDeckAudio
             return 0;
         }
 
+        // Lee el estado de Serein por UI Automation y, opcionalmente, toca un
+        // boton. Sin el deck: es lo que se usa para ver si Serein cambio sus
+        // nombres de botones despues de una actualizacion.
+        private static int Serein(string[] args)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            SereinState s = SereinUia.Read();
+            if (s == null) { Console.WriteLine("Serein cerrado o sin controles de voz a la vista"); return 1; }
+            Console.WriteLine("ensordecido=" + s.Deaf + " en llamada=" + s.InCall + " compartiendo=" + s.Sharing +
+                              " (" + clock.ElapsedMilliseconds + " ms)");
+            if (args.Length < 2) return 0;
+
+            string error = null;
+            bool ok;
+            switch (args[1])
+            {
+                case "deaf": ok = SereinUia.SetDeaf(true, out error); break;
+                case "undeaf": ok = SereinUia.SetDeaf(false, out error); break;
+                case "share": ok = SereinUia.ToggleScreenShare(out error); break;
+                default: Console.WriteLine("accion desconocida: " + args[1]); return 2;
+            }
+            if (!ok) { Console.WriteLine("fallo: " + error); return 1; }
+
+            Thread.Sleep(1500);
+            s = SereinUia.Read();
+            Console.WriteLine("despues: ensordecido=" + s.Deaf + " en llamada=" + s.InCall + " compartiendo=" + s.Sharing);
+            return 0;
+        }
+
         public static int Main(string[] args)
         {
             Log.Component = "discordprobe";
@@ -335,6 +365,7 @@ namespace StreamDeckAudio
                     case "refresh": return Refresh(args);
                     case "watch": return Watch();
                     case "raceattach": return RaceAttach();
+                    case "serein": return Serein(args);
                     default:
                         Console.WriteLine("comando desconocido: " + command);
                         return 2;

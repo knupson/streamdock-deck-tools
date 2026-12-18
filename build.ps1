@@ -41,6 +41,10 @@ $winmd = 'C:\Windows\System32\WinMetadata'
 foreach ($n in 'Windows.Foundation', 'Windows.Media', 'Windows.Storage', 'Windows.ApplicationModel') {
     if (-not (Test-Path (Join-Path $winmd "$n.winmd"))) { throw "missing $n.winmd in $winmd" }
 }
+# UI Automation (para Serein) vive con WPF, fuera de la carpeta base del framework.
+$wpf = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF'
+$uia = @((Join-Path $wpf 'UIAutomationClient.dll'), (Join-Path $wpf 'UIAutomationTypes.dll'), (Join-Path $wpf 'WindowsBase.dll'))
+
 $winrt = @(
     (Join-Path $winmd 'Windows.Foundation.winmd')
     (Join-Path $winmd 'Windows.Media.winmd')
@@ -57,10 +61,10 @@ Invoke-Csc -Out (Join-Path $plugin 'DeckTools.exe') -Target 'winexe' `
                       'src\ActionsLauncher.cs', 'src\ActionsNetwork.cs', 'src\ActionsSsh.cs',
                       'src\ActionsRemote.cs', 'src\ActionsRustDesk.cs',
                       'src\ActionsSeparator.cs', 'src\ActionsMedia.cs', 'src\ActionsStartDay.cs',
-                      'src\DiscordRpc.cs', 'src\DiscordAuth.cs', 'src\DiscordService.cs',
+                      'src\DiscordRpc.cs', 'src\DiscordAuth.cs', 'src\DiscordService.cs', 'src\SereinUia.cs',
                       'src\ActionsDiscord.cs', 'src\Wiz.cs', 'src\Tuya.cs',
                       'src\IotConfig.cs', 'src\IotHub.cs', 'src\ActionsIot.cs', 'src\TuyaCloud.cs') `
-           -Refs (@('System.Web.Extensions.dll', 'System.Drawing.dll', 'System.Security.dll') + $winrt)
+           -Refs (@('System.Web.Extensions.dll', 'System.Drawing.dll', 'System.Security.dll') + $winrt + $uia)
 
 # Blackout overlay, started by the plugin as a separate process because it needs
 # its own message loop.
@@ -93,8 +97,8 @@ Invoke-Csc -Out (Join-Path $bin 'IotTests.exe') `
 # Companion de consola para el backend de Discord.
 Invoke-Csc -Out (Join-Path $bin 'DiscordProbe.exe') `
            -Sources @('src\AudioCore.cs', 'src\Json.cs', 'src\DiscordRpc.cs',
-                      'src\DiscordAuth.cs', 'src\DiscordService.cs', 'tools\DiscordProbe.cs') `
-           -Refs @('System.Web.Extensions.dll', 'System.Security.dll')
+                      'src\DiscordAuth.cs', 'src\DiscordService.cs', 'src\SereinUia.cs', 'tools\DiscordProbe.cs') `
+           -Refs (@('System.Web.Extensions.dll', 'System.Security.dll') + $uia)
 
 # Playnite extension for bidirectional D:\Juegos <-> Playnite Installed sync.
 $playniteSdk = Join-Path $env:LOCALAPPDATA 'Playnite\Playnite.SDK.dll'

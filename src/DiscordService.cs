@@ -15,6 +15,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 
 namespace StreamDeckAudio
@@ -88,11 +89,112 @@ namespace StreamDeckAudio
             lock (Gate)
             {
                 if (_rpc != null || _connecting) return;
+            }
+
+            // Serein solo cuando Discord oficial no esta: si estan los dos, el
+            // RPC es el camino completo. Serein puede abrir su propio
+            // discord-ipc (Game Activity), que no acepta AUTHENTICATE; por eso
+            // en modo Serein no se toca ningun pipe.
+            if (SereinUia.Running() && Process.GetProcessesByName("Discord").Length == 0)
+            {
+                PokeSerein();
+                return;
+            }
+            if (_sereinMode) LeaveSerein();
+
+            lock (Gate)
+            {
+                if (_rpc != null || _connecting) return;
                 if (DateTime.UtcNow < _nextAttemptUtc) return;
                 _connecting = true;
             }
 
             var worker = new Thread(Attach) { IsBackground = true, Name = "discord-attach" };
+            worker.Start();
+        }
+
+        // --- Serein (ver SereinUia.cs) ---
+
+        private static volatile bool _sereinMode;
+        private static bool _sereinPolling;
+
+        private static void PokeSerein()
+        {
+            lock (Gate)
+            {
+                if (_sereinPolling) return;
+                _sereinPolling = true;
+            }
+
+            var worker = new Thread(() =>
+            {
+                try { RefreshSerein(); }
+                catch (Exception ex) { Log.Write("Serein: lectura fallo: " + ex.Message); }
+                finally { lock (Gate) { _sereinPolling = false; } }
+            }) { IsBackground = true, Name = "serein-poll" };
+            worker.Start();
+        }
+
+        private static void RefreshSerein()
+        {
+            SereinState s = SereinUia.Read();
+            bool changed;
+            bool entered;
+            lock (Gate)
+            {
+                entered = !_sereinMode;
+                _sereinMode = true;
+                DiscordLink state = s == null ? DiscordLink.NoDiscord : DiscordLink.Ready;
+                bool deaf = s != null ? s.Deaf : Deaf;
+                bool sharing = s != null && s.Sharing;
+                changed = entered || state != State || deaf != Deaf || sharing != ScreenSharing;
+                State = state;
+                Deaf = deaf;
+                ScreenSharing = sharing;
+            }
+            if (entered) Log.Write("Discord: modo Serein (UI Automation)" + (s == null ? ", sin controles de voz a la vista" : ""));
+            if (changed) Announce();
+        }
+
+        private static void LeaveSerein()
+        {
+            lock (Gate)
+            {
+                if (!_sereinMode) return;
+                _sereinMode = false;
+                State = DiscordLink.NoDiscord;
+                ScreenSharing = false;
+                _nextAttemptUtc = DateTime.MinValue;
+            }
+            Log.Write("Discord: sale del modo Serein");
+            Announce();
+        }
+
+        private delegate bool SereinCommand(out string error);
+
+        private static void SendSerein(string context, Action<string> onFailed, SereinCommand work)
+        {
+            var worker = new Thread(() =>
+            {
+                try
+                {
+                    string error;
+                    if (!work(out error))
+                    {
+                        Log.Write("Serein: comando fallo: " + error);
+                        if (onFailed != null) onFailed(context);
+                        return;
+                    }
+                    // Serein tarda un frame en reflejar el cambio en el arbol.
+                    Thread.Sleep(300);
+                    RefreshSerein();
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("Serein: comando fallo: " + ex.Message);
+                    if (onFailed != null) onFailed(context);
+                }
+            }) { IsBackground = true, Name = "serein-command" };
             worker.Start();
         }
 
@@ -484,12 +586,22 @@ namespace StreamDeckAudio
         // unico callback que la accion ya tenia (Host.ShowAlert).
         public static void SetDeaf(bool on, string context, Action<string> onFailed)
         {
+            if (_sereinMode)
+            {
+                SendSerein(context, onFailed, (out string error) => SereinUia.SetDeaf(on, out error));
+                return;
+            }
             Send(context, onFailed, rpc => rpc.Request("SET_VOICE_SETTINGS",
                                     new Dictionary<string, object> { { "deaf", on } }, 5000));
         }
 
         public static void ToggleScreenShare(string context, Action<string> onFailed)
         {
+            if (_sereinMode)
+            {
+                SendSerein(context, onFailed, SereinUia.ToggleScreenShare);
+                return;
+            }
             Send(context, onFailed, rpc => rpc.Request("TOGGLE_SCREENSHARE", null, 5000));
         }
 
