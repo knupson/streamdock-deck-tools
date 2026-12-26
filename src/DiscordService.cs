@@ -129,13 +129,20 @@ namespace StreamDeckAudio
 
         private static volatile bool _sereinMode;
         private static bool _sereinPolling;
+        private static readonly TimeSpan SereinReadEvery = TimeSpan.FromSeconds(3);
+        private static DateTime _sereinReadUtc = DateTime.MinValue;
 
         private static void PokeSerein()
         {
             lock (Gate)
             {
-                if (_sereinPolling) return;
+                // Leer Serein por UI Automation era más de la mitad de la CPU del
+                // plugin en reposo. Cada 3 s alcanza: apretar una tecla del deck
+                // relee enseguida (SendSerein); sólo lo tocado en la ventana de
+                // Serein tarda hasta 3 s en verse.
+                if (_sereinPolling || DateTime.UtcNow - _sereinReadUtc < SereinReadEvery) return;
                 _sereinPolling = true;
+                _sereinReadUtc = DateTime.UtcNow;
             }
 
             var worker = new Thread(() =>
