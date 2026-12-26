@@ -171,15 +171,28 @@ namespace StreamDeckAudio
         }
 
         /// <summary>Same, for a process name with no handle at hand.</summary>
+        private static readonly Dictionary<string, string> ByName =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
         public static string FriendlyByName(string processName)
         {
             if (string.IsNullOrEmpty(processName)) return string.Empty;
 
             try
             {
+                // GetProcessesByName recorre todos los procesos, y la perilla de
+                // volumen pregunta esto cada segundo por la app en primer plano.
+                string known;
+                lock (ByName) if (ByName.TryGetValue(processName, out known)) return known;
+
                 System.Diagnostics.Process[] running =
                     System.Diagnostics.Process.GetProcessesByName(processName);
-                if (running.Length > 0) return Friendly(running[0]);
+                if (running.Length > 0)
+                {
+                    string display = Friendly(running[0]);
+                    if (!string.IsNullOrEmpty(display)) lock (ByName) ByName[processName] = display;
+                    return display;
+                }
             }
             catch (Exception)
             {

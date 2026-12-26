@@ -95,7 +95,15 @@ namespace StreamDeckAudio
             // RPC es el camino completo. Serein puede abrir su propio
             // discord-ipc (Game Activity), que no acepta AUTHENTICATE; por eso
             // en modo Serein no se toca ningun pipe.
-            if (SereinUia.Running() && Process.GetProcessesByName("Discord").Length == 0)
+            // Buscar procesos recorre la lista entera de Windows: cada dos teclas
+            // por segundo era lo que más gastaba el plugin en reposo. Con mirarlo
+            // cada 5 s alcanza para notar que se abrió o cerró uno de los dos.
+            if (DateTime.UtcNow - _clientCheckedUtc >= ClientCheckEvery)
+            {
+                _clientCheckedUtc = DateTime.UtcNow;
+                _useSerein = SereinUia.Running() && Process.GetProcessesByName("Discord").Length == 0;
+            }
+            if (_useSerein)
             {
                 PokeSerein();
                 return;
@@ -114,6 +122,10 @@ namespace StreamDeckAudio
         }
 
         // --- Serein (ver SereinUia.cs) ---
+
+        private static readonly TimeSpan ClientCheckEvery = TimeSpan.FromSeconds(5);
+        private static DateTime _clientCheckedUtc = DateTime.MinValue;
+        private static bool _useSerein;
 
         private static volatile bool _sereinMode;
         private static bool _sereinPolling;

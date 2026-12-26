@@ -255,8 +255,29 @@ namespace StreamDeckAudio
             }
         }
 
+        private sealed class Described { public string Image; public string Name; public string Display; }
+        private static readonly Dictionary<int, Described> DescribedByPid = new Dictionary<int, Described>();
+
+        // Process.GetProcessById recorre la lista entera de procesos, y esto corre
+        // por cada sesion de audio cada segundo. La ruta del ejecutable se pide
+        // directo al proceso (barato) y confirma que el pid no se reciclo.
         private static void Describe(int pid, out string processName, out string display)
         {
+            string image = ImagePath(pid);
+            if (image != null)
+            {
+                lock (DescribedByPid)
+                {
+                    Described hit;
+                    if (DescribedByPid.TryGetValue(pid, out hit) && hit.Image == image)
+                    {
+                        processName = hit.Name;
+                        display = hit.Display;
+                        return;
+                    }
+                }
+            }
+
             try
             {
                 Process process = Process.GetProcessById(pid);
@@ -267,8 +288,40 @@ namespace StreamDeckAudio
             {
                 processName = null; // process already gone
                 display = null;
+                return;
             }
+
+            if (image != null)
+                lock (DescribedByPid)
+                {
+                    if (DescribedByPid.Count > 256) DescribedByPid.Clear();
+                    DescribedByPid[pid] = new Described { Image = image, Name = processName, Display = display };
+                }
         }
+
+        private static string ImagePath(int pid)
+        {
+            IntPtr handle = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+            if (handle == IntPtr.Zero) return null;
+            try
+            {
+                var buffer = new System.Text.StringBuilder(1024);
+                int size = buffer.Capacity;
+                return QueryFullProcessImageName(handle, 0, buffer, ref size) ? buffer.ToString(0, size) : null;
+            }
+            finally { CloseHandle(handle); }
+        }
+
+        private const int ProcessQueryLimitedInformation = 0x1000;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(int access, bool inherit, int pid);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool QueryFullProcessImageName(IntPtr process, int flags, System.Text.StringBuilder name, ref int size);
+
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr handle);
 
         private static float Clamp(float value)
         {

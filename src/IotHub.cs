@@ -646,9 +646,22 @@ namespace StreamDeckAudio
                 }
                 lock (_gate)
                 {
-                    bool pending = _queue.Count != 0 || _visible.Count != 0 || _aireVisible.Count != 0 || _selection != 0;
-                    foreach (LightState state in _lights.Values) pending |= state.Brightness.HasValue;
-                    if (!pending && _timer != null && !_disposed) _timer.Change(Timeout.Infinite, Timeout.Infinite);
+                    bool urgent = _queue.Count != 0;
+                    foreach (LightState state in _lights.Values) urgent |= state.Brightness.HasValue;
+                    bool watching = _visible.Count != 0 || _aireVisible.Count != 0 || _selection != 0;
+                    if (!urgent && _timer != null && !_disposed)
+                    {
+                        // Sin órdenes en cola no hace falta despertar cada 50 ms: sólo cuando toca la
+                        // próxima lectura (cada 3 s con teclas a la vista) o, si no, una vez por segundo.
+                        if (!watching) _timer.Change(Timeout.Infinite, Timeout.Infinite);
+                        else
+                        {
+                            int due = 1000;
+                            if (_visible.Count != 0 && _lastPoll.HasValue)
+                                due = (int)Math.Max(50, Math.Min(3000, (_lastPoll.Value.AddSeconds(3) - now).TotalMilliseconds));
+                            _timer.Change(due, Timeout.Infinite);
+                        }
+                    }
                 }
                 if (changed) Notify();
             }
